@@ -1,0 +1,223 @@
+menu "Status LED"
+
+    config STATUS_LED_BLE_NAME
+        string "BLE device name"
+        default "AI_IDE_Status"
+        help
+            Device name advertised over BLE. Must match the name the PC
+            bridge scans for (see pc_bridge/bridge.py or STATUS_LED_DEVICE).
+
+    choice STATUS_LED_LED_TYPE
+        prompt "LED hardware type"
+        default STATUS_LED_LED_GPIO_DUAL
+        help
+            How the state is signalled by LEDs.
+
+        config STATUS_LED_LED_GPIO_DUAL
+            bool "Two discrete GPIO LEDs"
+
+        config STATUS_LED_LED_WS2812
+            bool "Single WS2812 RGB LED (RMT driver)"
+    endchoice
+
+    config STATUS_LED_LED0_GPIO
+        int "LED0 GPIO number"
+        default 43
+        depends on STATUS_LED_LED_GPIO_DUAL
+
+    config STATUS_LED_LED1_GPIO
+        int "LED1 GPIO number"
+        default 44
+        depends on STATUS_LED_LED_GPIO_DUAL
+
+    config STATUS_LED_LED_ACTIVE_LOW
+        bool "LEDs are active low"
+        default y
+        depends on STATUS_LED_LED_GPIO_DUAL
+        help
+            Most dev boards wire LEDs to 3V3 with a series resistor, so the
+            pin sinks current and the LED lights when the pin is low.
+
+    config STATUS_LED_WS2812_GPIO
+        int "WS2812 data GPIO number"
+        default 48
+        depends on STATUS_LED_LED_WS2812
+
+    choice STATUS_LED_DISPLAY
+        prompt "Status display"
+        default STATUS_LED_DISPLAY_NONE
+
+        config STATUS_LED_DISPLAY_NONE
+            bool "None"
+
+        config STATUS_LED_DISPLAY_OLED
+            bool "I2C OLED (SSD1306 / SH1106, 128x64)"
+
+        config STATUS_LED_DISPLAY_LCD
+            bool "SPI LCD (ST7789)"
+    endchoice
+
+    config STATUS_LED_OLED_SDA_GPIO
+        int "OLED SDA GPIO number"
+        default 8
+        depends on STATUS_LED_DISPLAY_OLED
+
+    config STATUS_LED_OLED_SCL_GPIO
+        int "OLED SCL GPIO number"
+        default 9
+        depends on STATUS_LED_DISPLAY_OLED
+
+    config STATUS_LED_OLED_ADDR
+        hex "OLED I2C address"
+        default 0x3C
+        depends on STATUS_LED_DISPLAY_OLED
+
+    config STATUS_LED_OLED_SH1106
+        bool "Panel controller is SH1106 (1.3 inch)"
+        default n
+        depends on STATUS_LED_DISPLAY_OLED
+
+    config STATUS_LED_LCD_SCLK_GPIO
+        int "LCD SPI SCLK GPIO number"
+        default 21
+        depends on STATUS_LED_DISPLAY_LCD
+
+    config STATUS_LED_LCD_MOSI_GPIO
+        int "LCD SPI MOSI GPIO number"
+        default 47
+        depends on STATUS_LED_DISPLAY_LCD
+
+    config STATUS_LED_LCD_DC_GPIO
+        int "LCD DC GPIO number"
+        default 3
+        depends on STATUS_LED_DISPLAY_LCD
+
+    config STATUS_LED_LCD_CS_GPIO
+        int "LCD CS GPIO number"
+        default 2
+        depends on STATUS_LED_DISPLAY_LCD
+
+    config STATUS_LED_LCD_H_RES
+        int "LCD horizontal resolution"
+        default 320
+        depends on STATUS_LED_DISPLAY_LCD
+
+    config STATUS_LED_LCD_V_RES
+        int "LCD vertical resolution"
+        default 240
+        depends on STATUS_LED_DISPLAY_LCD
+
+    config STATUS_LED_LCD_GAP_X
+        int "LCD x offset inside controller RAM"
+        default 0
+        depends on STATUS_LED_DISPLAY_LCD
+        help
+            Used by panels whose visible area is smaller than the controller
+            RAM, e.g. 1.3 inch 240x240 ST7789 needs 80 in landscape mode.
+
+    config STATUS_LED_LCD_GAP_Y
+        int "LCD y offset inside controller RAM"
+        default 0
+        depends on STATUS_LED_DISPLAY_LCD
+
+    config STATUS_LED_LCD_INVERT
+        bool "Invert LCD colors"
+        default y
+        depends on STATUS_LED_DISPLAY_LCD
+
+    config STATUS_LED_LCD_SWAP_XY
+        bool "Landscape orientation (swap XY)"
+        default y
+        depends on STATUS_LED_DISPLAY_LCD
+
+    config STATUS_LED_LCD_MIRROR_X
+        bool "Mirror X axis"
+        default y
+        depends on STATUS_LED_DISPLAY_LCD
+
+    choice STATUS_LED_LCD_BL
+        prompt "LCD backlight control"
+        default STATUS_LED_LCD_BL_EXPANDER
+        depends on STATUS_LED_DISPLAY_LCD
+
+        config STATUS_LED_LCD_BL_NONE
+            bool "Not controlled (always on)"
+
+        config STATUS_LED_LCD_BL_GPIO
+            bool "Direct GPIO"
+
+        config STATUS_LED_LCD_BL_EXPANDER
+            bool "XL9555 I2C IO expander"
+    endchoice
+
+    config STATUS_LED_LCD_BL_GPIO_NUM
+        int "Backlight GPIO number"
+        default -1
+        depends on STATUS_LED_LCD_BL_GPIO
+
+    config STATUS_LED_I2C_SDA_GPIO
+        int "Board I2C SDA GPIO number (XL9555)"
+        default 38
+        depends on STATUS_LED_LCD_BL_EXPANDER
+
+    config STATUS_LED_I2C_SCL_GPIO
+        int "Board I2C SCL GPIO number (XL9555)"
+        default 48
+        depends on STATUS_LED_LCD_BL_EXPANDER
+
+    menu "Audio prompt (ES8311 speaker)"
+
+        config STATUS_LED_AUDIO_ENABLE
+            bool "Enable voice prompt on attention / done"
+            default y
+            help
+                Play a short spoken prompt through the onboard ES8311 codec
+                and speaker when the state becomes attention or done.
+                The 16 kHz / 16-bit / mono PCM clips are embedded into the
+                firmware (about 123 KB of flash).
+
+        config STATUS_LED_AUDIO_VOLUME
+            int "Playback volume (0-100)"
+            range 0 100
+            default 70
+            depends on STATUS_LED_AUDIO_ENABLE
+            help
+                Playback volume. 70 is comfortable for the onboard speaker;
+                values near 100 may clip and sound distorted.
+
+        config STATUS_LED_AUDIO_I2C_SDA_GPIO
+            int "Codec I2C SDA GPIO number"
+            default 4
+            depends on STATUS_LED_AUDIO_ENABLE
+            help
+                ES8311 sits on its own I2C bus (I2C_NUM_1), separate from
+                the board I2C used by the XL9555 / display.
+
+        config STATUS_LED_AUDIO_I2C_SCL_GPIO
+            int "Codec I2C SCL GPIO number"
+            default 5
+            depends on STATUS_LED_AUDIO_ENABLE
+
+        config STATUS_LED_AUDIO_MCLK_GPIO
+            int "I2S MCLK GPIO number"
+            default 45
+            depends on STATUS_LED_AUDIO_ENABLE
+
+        config STATUS_LED_AUDIO_BCLK_GPIO
+            int "I2S BCLK GPIO number"
+            default 39
+            depends on STATUS_LED_AUDIO_ENABLE
+
+        config STATUS_LED_AUDIO_WS_GPIO
+            int "I2S WS (LRCK) GPIO number"
+            default 41
+            depends on STATUS_LED_AUDIO_ENABLE
+
+        config STATUS_LED_AUDIO_DOUT_GPIO
+            int "I2S DOUT GPIO number (to ES8311)"
+            default 42
+            depends on STATUS_LED_AUDIO_ENABLE
+
+    endmenu
+
+endmenu

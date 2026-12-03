@@ -1,0 +1,11 @@
+# 运行 bridge.py 必需
+bleak>=0.22.3
+
+# 仅 uart_snap.py 串口诊断需要，不跑诊断可不装
+pyserial>=3.5
+
+# 仅 QMK/VIA 机械键盘灯光控制需要（keyboard_light.py / STATUS_LED_KEYBOARD=1）
+hidapi>=0.14.0
+
+# 仅 OpenRGB 键盘灯光控制需要（openrgb_light.py / STATUS_LED_KEYBOARD_BACKEND=openrgb）
+openrgb-python>=0.3.4

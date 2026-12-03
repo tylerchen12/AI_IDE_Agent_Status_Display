@@ -1,0 +1,12 @@
+# Codex CLI 状态灯接入模板。先运行 python install_hooks.py 生成带本机路径的版本，
+# 再把下面这行合并进 ~/.codex/config.toml。
+#
+# notify: Codex 在一轮 agent 结束时运行该程序，并把事件 JSON 交给它。
+#   旧版 Codex 仅发 agent-turn-complete(-> done)；新版若支持 hooks.json
+#   (PreToolUse/PostToolUse/Stop) 则可获得与 Claude 同等的全 4 态粒度。
+#   notify_led.py 已能识别 payload 里的 type/hook_event_name 字段并归一化。
+#
+# 注意: 若你的 Codex 版本把 payload 作为最后一个 argv 传入(而非 stdin)，
+#   用一个极简 wrapper 读取该 argv 再 pipe 给 notify_led.py 即可。
+
+notify = ["__PYTHON__", "__REPO__/pc_bridge/notify_led.py", "--source", "codex"]

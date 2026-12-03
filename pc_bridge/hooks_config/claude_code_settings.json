@@ -1,0 +1,32 @@
+{
+  "_comment": "Claude Code hooks 配置模板。先运行 python install_hooks.py 生成带本机路径的版本，再合并进 ~/.claude/settings.json 或项目 .claude/settings.json。路径统一用正斜杠，避免 Windows shell 解析失败。",
+  "hooks": {
+    "UserPromptSubmit": [
+      { "hooks": [ { "type": "command", "command": "__PYTHON__ __REPO__/pc_bridge/notify_led.py --source claude" } ] }
+    ],
+    "PreToolUse": [
+      { "hooks": [ { "type": "command", "command": "__PYTHON__ __REPO__/pc_bridge/notify_led.py --source claude" } ] }
+    ],
+    "PostToolUse": [
+      { "hooks": [ { "type": "command", "command": "__PYTHON__ __REPO__/pc_bridge/notify_led.py --source claude" } ] }
+    ],
+    "PostToolUseFailure": [
+      { "hooks": [ { "type": "command", "command": "__PYTHON__ __REPO__/pc_bridge/notify_led.py --source claude" } ] }
+    ],
+    "PermissionRequest": [
+      { "hooks": [ { "type": "command", "command": "__PYTHON__ __REPO__/pc_bridge/notify_led.py --source claude" } ] }
+    ],
+    "Notification": [
+      { "hooks": [ { "type": "command", "command": "__PYTHON__ __REPO__/pc_bridge/notify_led.py --source claude" } ] }
+    ],
+    "Stop": [
+      { "hooks": [ { "type": "command", "command": "__PYTHON__ __REPO__/pc_bridge/notify_led.py --source claude" } ] }
+    ],
+    "SubagentStop": [
+      { "hooks": [ { "type": "command", "command": "__PYTHON__ __REPO__/pc_bridge/notify_led.py --source claude" } ] }
+    ],
+    "SessionEnd": [
+      { "hooks": [ { "type": "command", "command": "__PYTHON__ __REPO__/pc_bridge/notify_led.py --source claude" } ] }
+    ]
+  }
+}

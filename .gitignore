@@ -1,0 +1,24 @@
+# ESP-IDF build output
+build/
+sdkconfig
+sdkconfig.old
+
+# Managed components (re-fetched from components/BSP/idf_component.yml)
+managed_components/
+
+# IDE / editor
+.vscode/
+.idea/
+*.code-workspace
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# Generated hook configs (contain machine-specific paths)
+pc_bridge/hooks_config/generated/
+
+# Local logs and scratch files
+*.log
+.tmp_*

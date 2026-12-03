@@ -1,0 +1,15 @@
+{
+  "_comment": "Cursor 1.7+ hooks 配置模板。先运行 python install_hooks.py 生成带本机路径的版本，再合并进 ~/.cursor/hooks.json 或项目 .cursor/hooks.json。Cursor 支持保存后热重载。事件名体系与 Qoder/Claude 不同（before*/after*/stop），notify_led.py 已内置映射。",
+  "version": 1,
+  "hooks": {
+    "beforeSubmitPrompt": [ { "command": "__PYTHON__ __REPO__/pc_bridge/notify_led.py --source cursor" } ],
+    "beforeShellExecution": [ { "command": "__PYTHON__ __REPO__/pc_bridge/notify_led.py --source cursor" } ],
+    "afterShellExecution": [ { "command": "__PYTHON__ __REPO__/pc_bridge/notify_led.py --source cursor" } ],
+    "beforeReadFile": [ { "command": "__PYTHON__ __REPO__/pc_bridge/notify_led.py --source cursor" } ],
+    "afterFileEdit": [ { "command": "__PYTHON__ __REPO__/pc_bridge/notify_led.py --source cursor" } ],
+    "beforeMCPExecution": [ { "command": "__PYTHON__ __REPO__/pc_bridge/notify_led.py --source cursor" } ],
+    "afterAgentThought": [ { "command": "__PYTHON__ __REPO__/pc_bridge/notify_led.py --source cursor" } ],
+    "afterAgentResponse": [ { "command": "__PYTHON__ __REPO__/pc_bridge/notify_led.py --source cursor" } ],
+    "stop": [ { "command": "__PYTHON__ __REPO__/pc_bridge/notify_led.py --source cursor" } ]
+  }
+}

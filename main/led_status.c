@@ -17,6 +17,9 @@
 /* 当前状态（BLE写入回调与LED任务跨任务共享，使用原子变量） */
 static atomic_uint_fast8_t s_state = LED_STATUS_IDLE;
 
+/* BLE 中心连接状态（GAP 回调写入，渲染任务读取） */
+static atomic_bool s_link_up = false;
+
 void led_status_set(uint8_t state)
 {
     if (state > LED_STATUS_DONE)
@@ -46,6 +49,16 @@ void led_status_set(uint8_t state)
 uint8_t led_status_get(void)
 {
     return (uint8_t)atomic_load(&s_state);
+}
+
+void led_status_set_link(bool up)
+{
+    atomic_store(&s_link_up, up);
+}
+
+bool led_status_link_up(void)
+{
+    return atomic_load(&s_link_up);
 }
 
 /* ===== 屏幕每态配置：上半部画图标，下半部显示下面自定义文字 ===== */
@@ -118,10 +131,13 @@ static void status_display_render(uint8_t s, uint32_t elapsed)
         s = 0;
     }
     const char *l1 = OLED_LABEL[s];
-    /* processing 的旋转头按帧推进，用帧号做签名；其余仅按状态 */
+    bool link = led_status_link_up();
+    /* processing 的旋转头按帧推进，用帧号做签名；其余仅按状态。
+     * 最低位携带连接状态：断连/重连时强制重绘右上角角标 */
     int sig = (s == LED_STATUS_PROCESSING)
                   ? (int)(1000 + (elapsed / OLED_FRAME_MS) % OLED_FRAMES)
                   : (int)(s * 10);
+    sig = sig * 2 + (link ? 1 : 0);
     if (sig == s_last_sig && strcmp(l1, s_last_l1) == 0)
     {
         return;
@@ -133,6 +149,16 @@ static void status_display_render(uint8_t s, uint32_t elapsed)
     oled_clear();
     draw_state_icon(s, 64, 24, elapsed);   /* 上半部图标 */
     oled_draw_string_center(50, l1, 1);    /* 底部文字 */
+    /* 右上角连接角标：实心点=已连接，空心点=未连接 */
+    oled_draw_string(102, 0, "BT", 1);
+    if (link)
+    {
+        oled_fill_circle(121, 4, 2);
+    }
+    else
+    {
+        oled_circle(121, 4, 2);
+    }
     oled_flush();
 }
 #endif

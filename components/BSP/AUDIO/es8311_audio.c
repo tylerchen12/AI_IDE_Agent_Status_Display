@@ -258,6 +258,14 @@ static void audio_task(void *arg)
             continue;
         }
 
+        /* 合并积压：播报期间可能又来了几条（attention 连发、或先 attention
+         * 后 done），只播最新一条，否则会排队播上十几秒、甚至播已经过期的提示 */
+        audio_prompt_t newer;
+        while (xQueueReceive(s_queue, &newer, 0) == pdTRUE)
+        {
+            prompt = newer;
+        }
+
         size_t len = 0;
         const uint8_t *pcm = prompt_data(prompt, &len);
         if (pcm == NULL)

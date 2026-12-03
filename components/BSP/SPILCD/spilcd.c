@@ -440,25 +440,24 @@ void spilcd_draw_rectangle(uint16_t x0, uint16_t y0, uint16_t x1, uint16_t y1,ui
  */
 void spilcd_draw_circle(uint16_t x0, uint16_t y0, uint16_t r, uint16_t color)
 {
-    int a, b;
-    int di;
-    a = 0;
-    b = r;
-    di = 3 - (r << 1);
+    int a = 0;
+    int b = (int)r;
+    int di = 3 - (b << 1);
 
+    /* 8 向对称画圆：原来有一条重复点和一条重复绘制的尾点，
+     * 每个点都是一次 DMA 事务，白白多打两次 */
     while (a <= b)
     {
-        spilcd_draw_point(x0 - b, y0 - a, color);
-        spilcd_draw_point(x0 + b, y0 - a, color);
-        spilcd_draw_point(x0 - a, y0 + b, color);
-        spilcd_draw_point(x0 - b, y0 - a, color);
-        spilcd_draw_point(x0 - a, y0 - b, color);
-        spilcd_draw_point(x0 + b, y0 + a, color);
-        spilcd_draw_point(x0 + a, y0 - b, color);
-        spilcd_draw_point(x0 + a, y0 + b, color);
-        spilcd_draw_point(x0 - b, y0 + a, color);
-        a++;
+        spilcd_draw_point((uint16_t)(x0 + b), (uint16_t)(y0 + a), color);
+        spilcd_draw_point((uint16_t)(x0 + b), (uint16_t)(y0 - a), color);
+        spilcd_draw_point((uint16_t)(x0 - b), (uint16_t)(y0 + a), color);
+        spilcd_draw_point((uint16_t)(x0 - b), (uint16_t)(y0 - a), color);
+        spilcd_draw_point((uint16_t)(x0 + a), (uint16_t)(y0 + b), color);
+        spilcd_draw_point((uint16_t)(x0 + a), (uint16_t)(y0 - b), color);
+        spilcd_draw_point((uint16_t)(x0 - a), (uint16_t)(y0 + b), color);
+        spilcd_draw_point((uint16_t)(x0 - a), (uint16_t)(y0 - b), color);
 
+        a++;
         if (di < 0)
         {
             di += 4 * a + 6;
@@ -468,8 +467,52 @@ void spilcd_draw_circle(uint16_t x0, uint16_t y0, uint16_t r, uint16_t color)
             di += 10 + 4 * (a - b);
             b--;
         }
+    }
+}
 
-        spilcd_draw_point(x0 + a, y0 + b, color);
+/**
+ * @brief       画一个实心圆
+ * @param       x0,y0: 圆心坐标
+ * @param       r    : 圆半径
+ * @param       color: 填充颜色
+ * @note        逐行扫描下发（半径 6 只需 13 次 DMA），比“多层描边圆”
+ *              快一个量级，且圆心真正填满、边缘无重叠痕迹
+ */
+void spilcd_fill_circle(uint16_t x0, uint16_t y0, uint16_t r, uint16_t color)
+{
+    if (panel_handle == NULL || r == 0)
+    {
+        return;
+    }
+
+    int cx = (int)x0;
+    int cy = (int)y0;
+    int rr = (int)r;
+
+    for (int dy = -rr; dy <= rr; dy++)
+    {
+        int y = cy + dy;
+        if (y < 0 || y >= (int)spilcddev.height)
+        {
+            continue;
+        }
+
+        /* 半宽 = floor(sqrt(r^2 - dy^2))，整数开方避免浮点与 -ffast-math 误差 */
+        int rem = rr * rr - dy * dy;
+        int span = 0;
+        while ((span + 1) * (span + 1) <= rem)
+        {
+            span++;
+        }
+
+        int xa = cx - span;
+        int xb = cx + span + 1;     /* spilcd_fill 的右/下边界为开区间 */
+        if (xa < 0) xa = 0;
+        if (xb > (int)spilcddev.width) xb = (int)spilcddev.width;
+        if (xa < xb)
+        {
+            spilcd_fill((uint16_t)xa, (uint16_t)y, (uint16_t)xb, (uint16_t)(y + 1), color);
+        }
     }
 }
 
@@ -478,7 +521,8 @@ void spilcd_draw_circle(uint16_t x0, uint16_t y0, uint16_t r, uint16_t color)
  * @param       x,y  : 坐标
  * @param       chr  : 要显示的字符:" "--->"~"
  * @param       size : 字体大小 12/16/24/32
- * @param       mode : 叠加方式(1); 非叠加方式(0);
+ * @param       mode : 保留参数（位图整块下发，两种取值都是不透明绘制，
+ *                     背景色由 spilcd_set_text_bg 决定）
  * @param       color : 字符的颜色;
  * @retval      无
  */
@@ -500,6 +544,8 @@ void spilcd_show_char(uint16_t x, uint16_t y, uint8_t chr, uint8_t size, uint8_t
     {
         return;     /* 字库只覆盖可打印 ASCII，越界会读穿数组 */
     }
+
+    (void)mode;     /* 整块位图下发无法只写前景像素，0 位一律填背景色 */
 
     /* 字体大小(字节) =       字体宽度占用字体大小              * 字体高度 */
     ch_size = ((size / 2) / 8 +  (((size / 2) % 8) ? 1 : 0)) * size;         /* 得到字体一个字符对应点阵集所占的字节数 */
@@ -555,10 +601,12 @@ void spilcd_show_char(uint16_t x, uint16_t y, uint8_t chr, uint8_t size, uint8_t
         {
             if ((byte_code & 0x80) != 0)        /* 有效点,需要显示 */
             {
-                colortemp = color_tmp;  
+                colortemp = color_tmp;
             }
-            else if (mode == 0)     /* 无效点,填充背景色 */
+            else
             {
+                /* 无效点填充背景色。原来仅在 mode==0 时重置，mode=1 会沿用
+                 * 上一个像素的颜色，把字糊成实心色块 */
                 colortemp = s_text_bg;
             }
 
@@ -571,6 +619,12 @@ void spilcd_show_char(uint16_t x, uint16_t y, uint8_t chr, uint8_t size, uint8_t
                 {
                     break;
                 }
+            }
+            /* 12号字体每行1字节但只有高6位有效（1206的行宽6px），
+             * 不跳过低2位会把行尾填充当成像素，造成逐行右移的错位 */
+            if ((size == 12) && (bit_index == 6))
+            {
+                break;
             }
 
             byte_code <<= 1; /* 移位, 以便获取下一个位的状态 */

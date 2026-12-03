@@ -22,3 +22,4 @@ pc_bridge/hooks_config/generated/
 # Local logs and scratch files
 *.log
 .tmp_*
+.cache/

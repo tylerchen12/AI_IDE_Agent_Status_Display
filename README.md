@@ -23,11 +23,18 @@
 
 `attention` 与 `done` 发生的瞬间，板载 ES8311 + 扬声器会播报一句中文提示（`请注意，需要人工确认` / `任务已完成`）。播报只在**状态跃迁**时触发，同一状态重复下发不会重播；menuconfig 可关闭（`STATUS_LED_AUDIO_ENABLE`）或调整音量（`STATUS_LED_AUDIO_VOLUME`，默认 70；70 清晰，接近 100 时小喇叭会削波失真）。PCM 素材已做响度归一化（活跃段约 -18 dBFS）与 -1 dBFS 峰值限幅。
 
+## 界面预览
+
+LCD（ST7789 320×240）四个状态的界面。右上角为 BLE 连接角标：实心绿点 `BLE` = 已连接，空心灰点 = 未连接；小字（副标题、底部品牌行）统一用 16 号字体，四态下都清晰可读。
+
+![四个状态的 LCD 界面：idle / working / need you / done](docs/lcd_states.png)
+
 > **第一次使用？** 直接看[快速开始](#快速开始)：烧录固件 → 启动 bridge → 注入一条测试状态，三步即可看到灯/屏/语音反馈。
 
 ## 目录
 
 - [特性](#特性)
+- [界面预览](#界面预览)
 - [工作原理](#工作原理)
 - [多 Agent 并发](#多-agent-并发)
 - [事件映射](#事件映射)
@@ -50,7 +57,7 @@
 
 ## 特性
 
-- **BLE 多连接 + 保持广播**：PC 桥接与手机/调试工具可同时接入
+- **BLE 多连接 + 保持广播**：PC 桥接与手机/调试工具可同时接入（实测 Windows 上 bridge 常驻时，第二个 PC 进程直连会卡在 connect，PC 侧回读请走 bridge 的 HTTP 接口）
 - **硬件可配置**：LED 类型、屏幕类型、全部引脚通过 `idf.py menuconfig` 配置，无需改代码
 - **三种显示后端**：SPI LCD（彩色）/ I2C OLED（单色）/ 仅 LED
 - **多 IDE 兼容**：一套事件归一化表覆盖 Qoder、Claude Code、Cursor、Codex
@@ -171,6 +178,7 @@ components/BSP/
   XL9555/     IO 扩展芯片（背光控制）
   AUDIO/      ES8311 语音播报（PCM 素材 + 播放任务）
   idf_component.yml  托管组件依赖声明（esp_codec_dev）
+docs/         README 配图（lcd_states.png）
 main/
   ble_svc.c   BLE GATT 服务（NimBLE）
   led_status.c 状态机与渲染调度
@@ -352,14 +360,15 @@ journalctl --user -u status-led-bridge -f      # 看日志
 - 服务 UUID：`12345678-1234-5678-1234-56789abcdef0`
 - 状态特征值 UUID：`12345678-1234-5678-1234-56789abcdef1`
 - 数据：1 字节，`0=idle 1=processing 2=attention 3=done`；特征值属性为**读 + 写 + 无应答写**，没有 notify——状态以主动读取为准（`read_state.py`、`GET /state?live=1` 都是读），bridge 写入用有应答写确保不丢
-- 广播：通用可发现 + 无方向可连接，广播包里带完整设备名（complete local name），因此 PC 端可按名称扫描；广播不主动携带服务 UUID，连上后按 UUID 找特征值
-- 连接：NimBLE 最多 **3** 个同时连接（bridge + 手机调试 + 其他工具，数量由 sdkconfig 的 `CONFIG_BT_NIMBLE_MAX_CONNECTIONS` 决定）；未占满时连接后仍继续广播，槽位满则暂停广播、断开后自动恢复。固件接受连接后会请求 10–30 ms 连接间隔（latency 0，supervision timeout 4s），保证写入到渲染的低延迟
+- 广播：通用可发现 + 无方向可连接，广播包里带完整设备名（complete local name），PC 端可按名称扫描；扫描响应携带 128 位服务 UUID，客户端可按服务过滤、避免同名设备误连
+- 连接：NimBLE 最多 **3** 个同时连接（bridge + 手机调试 + 其他工具，数量由 sdkconfig 的 `CONFIG_BT_NIMBLE_MAX_CONNECTIONS` 决定）；未占满时连接后仍继续广播，槽位满则暂停广播、断开后自动恢复。固件接受连接后会请求 10–30 ms 连接间隔（latency 0，supervision timeout 4s），保证写入到渲染的低延迟。注意：实测 Windows 上 bridge 常驻时，另开进程直连同一设备会一直卡在 connect（手机等其它中心不受影响）；PC 端回读请用 `read_state.py`（默认走 bridge 的 HTTP 接口）
 - 无握手、无校验：写 1 字节即生效，协议本身没有应答包；读了什么就是当前显示的状态（`read_state.py` 依赖这一点）
 
-不装任何 Python 依赖也能验证：用 [nRF Connect](https://www.nordicsemi.com/Products/Development-tools/nRF-Connect-for-mobile) 等通用 BLE 调试工具直接写这个特征值；PC 端回读用：
+不装任何 Python 依赖也能验证：用 [nRF Connect](https://www.nordicsemi.com/Products/Development-tools/nRF-Connect-for-mobile) 等通用 BLE 调试工具直接写这个特征值；PC 端回读用（bridge 在跑时走 HTTP，没跑时直连 BLE）：
 
 ```bash
 python pc_bridge/read_state.py
+python pc_bridge/read_state.py --ble   # 强制直连 BLE
 ```
 
 ## HTTP 接口
@@ -504,7 +513,7 @@ STATUS_LED_KEYBOARD=1 STATUS_LED_KEYBOARD_BACKEND=openrgb python pc_bridge/bridg
 
 | 工具 | 用途 |
 |---|---|
-| `python pc_bridge/read_state.py` | 一次性回读固件状态特征值，与 bridge 缓存交叉核对（需 bleak） |
+| `python pc_bridge/read_state.py` | 回读当前状态：bridge 在跑时走 `GET /state?live=1`（毫秒级、不占第二条连接），bridge 没跑时自动回退直连 BLE（需 bleak） |
 | `python pc_bridge/notify_led.py --state done` | 绕过 IDE 直接注入状态，最小化验证整条链路；多 Agent 调试可加 `--source qoder --session s1` |
 | `python pc_bridge/uart_snap.py 10 COM3` | 抓 10 秒串口日志（需 pyserial；打开串口可能触发一次复位，bridge 会自动重连） |
 

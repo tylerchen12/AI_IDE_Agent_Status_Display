@@ -114,7 +114,8 @@ void spilcd_draw_point(uint16_t x, uint16_t y, uint16_t color);                 
 void spilcd_draw_line(uint16_t x1, uint16_t y1, uint16_t x2, uint16_t y2, uint16_t color);      /* 画线函数(直线、斜线) */
 void spilcd_draw_hline(uint16_t x, uint16_t y, uint16_t len, uint16_t color);                   /* 画水平线 */
 void spilcd_draw_rectangle(uint16_t x0, uint16_t y0, uint16_t x1, uint16_t y1,uint16_t color);  /* 画一个矩形 */
-void spilcd_draw_circle(uint16_t x0, uint16_t y0, uint16_t r, uint16_t color);                  /* 画一个圆 */
+void spilcd_draw_circle(uint16_t x0, uint16_t y0, uint16_t r, uint16_t color);                  /* 画一个空心圆 */
+void spilcd_fill_circle(uint16_t x0, uint16_t y0, uint16_t r, uint16_t color);                  /* 画一个实心圆 */
 void spilcd_show_char(uint16_t x, uint16_t y, uint8_t chr, uint8_t size, uint8_t mode, uint16_t color);                     /* 在指定位置显示一个字符 */
 void spilcd_show_num(uint16_t x, uint16_t y, uint32_t num, uint8_t len, uint8_t size, uint16_t color);                      /* 显示len个数字 */
 void spilcd_show_xnum(uint16_t x, uint16_t y, uint32_t num, uint8_t len, uint8_t size, uint8_t mode, uint16_t color);       /* 扩展显示len个数字(高位是0也显示) */

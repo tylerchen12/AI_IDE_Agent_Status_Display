@@ -27,6 +27,11 @@ static const ble_uuid128_t chr_uuid =
 
 static void start_advertise(void);
 
+/* 当前已建立的连接数：只在 GAP 回调（NimBLE host 任务）里读写，天然串行。
+ * 不能用 ble_gap_conn_active() 判断——它返回的是本机“主动发起连接”流程是否
+ * 进行中，作为外设恒为 0，多连接场景下会误判成“全部断开”。 */
+static int s_conn_count = 0;
+
 /**
  * @brief       状态特征读写回调
  * @note        写入1字节状态码(0~3)，读取返回当前状态
@@ -112,7 +117,10 @@ static int gap_event_cb(struct ble_gap_event *event, void *arg)
                     .supervision_timeout = 400,   /* 4s */
                 };
                 int rc = ble_gap_update_params(event->connect.conn_handle, &up);
-                ESP_LOGI(TAG, "connected, update_params rc=%d", rc);
+                s_conn_count++;
+                ESP_LOGI(TAG, "connected, conns=%d, update_params rc=%d",
+                         s_conn_count, rc);
+                led_status_set_link(s_conn_count > 0);   /* 屏幕角标：已连接 */
                 start_advertise();    /* 还有空余槽位：保持可被发现 */
             }
             else
@@ -122,14 +130,21 @@ static int gap_event_cb(struct ble_gap_event *event, void *arg)
             break;
 
         case BLE_GAP_EVENT_DISCONNECT:
-            ESP_LOGI(TAG, "disconnected, reason=%d, any_conn=%d",
-                     event->disconnect.reason, ble_gap_conn_active());
-            if (!ble_gap_conn_active())
+        {
+            if (s_conn_count > 0)
+            {
+                s_conn_count--;
+            }
+            ESP_LOGI(TAG, "disconnected, reason=%d, conns=%d",
+                     event->disconnect.reason, s_conn_count);
+            led_status_set_link(s_conn_count > 0);   /* 屏幕角标跟随剩余连接 */
+            if (s_conn_count == 0)
             {
                 led_status_set(LED_STATUS_IDLE);   /* 无任何中心连接时才熄灯 */
             }
             start_advertise();
             break;
+        }
 
         case BLE_GAP_EVENT_CONN_UPDATE:
             if (event->conn_update.status == 0)
@@ -148,6 +163,20 @@ static int gap_event_cb(struct ble_gap_event *event, void *arg)
             }
             break;
 
+        case BLE_GAP_EVENT_CONN_UPDATE_REQ:
+            /* 主机主动改参数时默认接受，记录请求值便于排查链路问题 */
+            ESP_LOGI(TAG, "conn update req: itvl=%d..%d latency=%d timeout=%d",
+                     event->conn_update_req.peer_params->itvl_min,
+                     event->conn_update_req.peer_params->itvl_max,
+                     event->conn_update_req.peer_params->latency,
+                     event->conn_update_req.peer_params->supervision_timeout);
+            break;
+
+        case BLE_GAP_EVENT_MTU:
+            ESP_LOGI(TAG, "mtu updated: conn=%d mtu=%d",
+                     event->mtu.conn_handle, event->mtu.value);
+            break;
+
         case BLE_GAP_EVENT_ADV_COMPLETE:
             start_advertise();
             break;
@@ -162,6 +191,7 @@ static int gap_event_cb(struct ble_gap_event *event, void *arg)
 static void start_advertise(void)
 {
     struct ble_hs_adv_fields fields = {0};
+    struct ble_hs_adv_fields rsp_fields = {0};
     struct ble_gap_adv_params params = {0};
     uint8_t own_addr_type;
     int rc;
@@ -189,6 +219,17 @@ static void start_advertise(void)
     {
         ESP_LOGE(TAG, "adv_set_fields rc=%d", rc);
         return;
+    }
+
+    /* 扫描响应携带128位服务UUID：客户端可按服务过滤，避免同名设备误连 */
+    rsp_fields.uuids128 = &svc_uuid;
+    rsp_fields.num_uuids128 = 1;
+    rsp_fields.uuids128_is_complete = 1;
+    rc = ble_gap_adv_rsp_set_fields(&rsp_fields);
+    if (rc != 0)
+    {
+        /* 扫描响应失败只影响按服务过滤，按名称扫描仍然可用 */
+        ESP_LOGW(TAG, "adv_rsp_set_fields rc=%d", rc);
     }
 
     params.conn_mode = BLE_GAP_CONN_MODE_UND;
@@ -224,6 +265,8 @@ static void on_sync(void)
 static void on_reset(int reason)
 {
     ESP_LOGE(TAG, "host reset, reason=%d (will resume advertising on sync)", reason);
+    s_conn_count = 0;             /* 主机复位后所有链路失效 */
+    led_status_set_link(false);   /* 清掉屏幕角标 */
 }
 
 /* NimBLE主机任务 */

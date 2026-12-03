@@ -21,6 +21,7 @@ static const char *TAG = "ui_lcd";
 static bool s_ready = false;
 static int s_last_state = -1;
 static int s_last_step = -1;
+static int s_last_link = -1;
 
 static int sx(int v) { return v * (int)LCD_W / UI_REF_W; }   /* 横向按比例缩放 */
 static int sy(int v) { return v * (int)LCD_H / UI_REF_H; }   /* 纵向按比例缩放 */
@@ -45,7 +46,7 @@ static const theme_t THEME[4] = {
       RGB565(110, 120, 132), RGB565(210, 215, 222), RGB565(130, 140, 150) },
     /* processing */
     { "WORKING",   "agent is running", RGB565(8, 24, 32), RGB565(24, 52, 62),
-      RGB565(0, 190, 205), RGB565(0, 228, 240), RGB565(120, 190, 200) },
+      RGB565(0, 190, 205), RGB565(140, 242, 255), RGB565(120, 190, 200) },
     /* attention */
     { "NEED YOU",  "input required",   RGB565(34, 12, 14), RGB565(70, 28, 32),
       RGB565(230, 60, 60), RGB565(255, 92, 92), RGB565(212, 140, 140) },
@@ -66,6 +67,41 @@ static void text_center(uint16_t y, uint8_t size, const char *s, uint16_t color)
     spilcd_show_string((uint16_t)x, y, (uint16_t)(LCD_W - x), size, size, (char *)s, color);
 }
 
+/* BLE 连接角标：右上角圆点 + "BLE"，已连接=实心绿点，未连接=空心灰点 */
+#define LINK_ON_COLOR   RGB565(40, 200, 110)
+#define LINK_OFF_COLOR  RGB565(96, 102, 110)
+
+static void draw_link_badge(uint8_t s, bool up)
+{
+    const theme_t *t = &THEME[s];
+    const uint16_t c = up ? LINK_ON_COLOR : LINK_OFF_COLOR;
+    const int x_text = LCD_W - sx(24) - 24;   /* "BLE" 3 字符，16 号字宽 8px；右留 24px 避开边框 */
+    const int y_text = sy(13);                /* 16px 字高，完全落在 12..30 的阴影带内 */
+    const int cx = x_text - 10 - 6;           /* 点与文字间隔 10px */
+    const int cy = y_text + 8;
+    const int r = 6;
+
+    /* 先擦掉旧角标（实心点切空心点时内圈残留必须清掉） */
+    spilcd_fill((uint16_t)(cx - r - 1), (uint16_t)(cy - r - 1),
+                (uint16_t)(cx + r + 1), (uint16_t)(cy + r + 1), t->track);
+    spilcd_fill((uint16_t)x_text, (uint16_t)y_text,
+                (uint16_t)(x_text + 24), (uint16_t)(y_text + 16), t->track);
+
+    if (up)
+    {
+        spilcd_fill_circle((uint16_t)cx, (uint16_t)cy, (uint16_t)r, c);
+    }
+    else
+    {
+        spilcd_draw_circle((uint16_t)cx, (uint16_t)cy, (uint16_t)r, c);
+    }
+
+    /* 角标画在顶部阴影带上，字符背景临时换成该带颜色 */
+    spilcd_set_text_bg(t->track);
+    spilcd_show_string((uint16_t)x_text, (uint16_t)y_text, 24, 16, 16, "BLE", c);
+    spilcd_set_text_bg(t->bg);
+}
+
 /* 整屏重绘：仅在状态切换时调用 */
 static void draw_full(uint8_t s)
 {
@@ -77,7 +113,7 @@ static void draw_full(uint8_t s)
     spilcd_set_text_bg(t->bg);                           /* 字符背景跟随主题，避免白块 */
 
     spilcd_fill(0, 0, LCD_W, (uint16_t)sy(12), t->accent);              /* 顶部状态色条 */
-    spilcd_fill(0, (uint16_t)sy(12), LCD_W, (uint16_t)sy(26), t->track);/* 色条下阴影 */
+    spilcd_fill(0, (uint16_t)sy(12), LCD_W, (uint16_t)sy(30), t->track);/* 色条下阴影带（需容纳 16px 角标） */
 
     text_center((uint16_t)sy(52), title_size, t->title, t->title_fg);   /* 大标题 */
     text_center((uint16_t)sy(104), 16, t->sub, t->sub_fg);              /* 副标题 */
@@ -85,7 +121,10 @@ static void draw_full(uint8_t s)
     spilcd_fill((uint16_t)sx(40), (uint16_t)sy(152), (uint16_t)sx(280), (uint16_t)sy(154), t->track);  /* 分隔线 */
 
     spilcd_fill((uint16_t)sx(40), (uint16_t)sy(196), (uint16_t)sx(280), (uint16_t)sy(210), t->track);  /* 进度条底槽 */
-    text_center((uint16_t)sy(220), 12, "AI_IDE_AGENT_STATUS_DISPLAY", t->track);
+    /* 底部品牌行：12号衬线字在 6px 行宽下太糊，统一升到16号并用主题副标题色，
+     * 保证 IDLE/WORKING/NEED YOU/DONE 四个状态下都看得清 */
+    text_center((uint16_t)sy(220), 16, "AI_IDE_AGENT_STATUS_DISPLAY", t->sub_fg);
+    draw_link_badge(s, led_status_link_up());            /* 右上角 BLE 连接角标 */
 }
 
 /* 局部重绘：只刷进度条，避免每帧整屏刷新拖慢 LED 节拍 */
@@ -132,6 +171,7 @@ void ui_lcd_init(void)
     s_ready = true;
     s_last_state = -1;
     s_last_step = -1;
+    s_last_link = -1;
     ESP_LOGI(TAG, "LCD ready (%dx%d)", LCD_W, LCD_H);
 }
 
@@ -160,7 +200,17 @@ void ui_lcd_render(uint8_t state, uint32_t elapsed_ms)
     {
         s_last_state = (int)state;
         s_last_step = -1;
+        s_last_link = led_status_link_up() ? 1 : 0;  /* draw_full 已画当前角标 */
         draw_full(state);
+    }
+    else
+    {
+        int link = led_status_link_up() ? 1 : 0;
+        if (link != s_last_link)                     /* 仅重画角标，不整屏刷新 */
+        {
+            s_last_link = link;
+            draw_link_badge(state, link != 0);
+        }
     }
     if (step != s_last_step)
     {

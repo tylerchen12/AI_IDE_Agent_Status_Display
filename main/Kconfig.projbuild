@@ -168,13 +168,13 @@ menu "Status LED"
     menu "Audio prompt (ES8311 speaker)"
 
         config STATUS_LED_AUDIO_ENABLE
-            bool "Enable voice prompt on attention / done"
+            bool "Enable voice prompt on processing / attention / done"
             default y
             help
                 Play a short spoken prompt through the onboard ES8311 codec
-                and speaker when the state becomes attention or done.
-                The 16 kHz / 16-bit / mono PCM clips are embedded into the
-                firmware (about 123 KB of flash).
+                and speaker when the state becomes processing, attention or
+                done. The 16 kHz / 16-bit / mono PCM clips are embedded into
+                the firmware (about 160 KB of flash).
 
         config STATUS_LED_AUDIO_VOLUME
             int "Playback volume (0-100)"

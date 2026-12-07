@@ -8,20 +8,20 @@
 [![Python](https://img.shields.io/badge/python-3.9%2B-blue.svg)](pc_bridge/requirements.txt)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](#开发与贡献)
 
-> **English** — A BLE status indicator for AI coding agents (Qoder / Claude Code / Cursor / Codex). Hooks pipe event JSON into `notify_led.py`, which POSTs a 4-state code to `bridge.py`; the bridge forwards it over BLE to an ESP32-S3 that renders it on LEDs, an optional LCD/OLED, and speaks a short voice prompt on the attention/done states. Optional keyboard RGB sync via QMK/VIA or OpenRGB.
+> **English** — A BLE status indicator for AI coding agents (Qoder / Claude Code / Cursor / Codex). Hooks pipe event JSON into `notify_led.py`, which POSTs a 4-state code to `bridge.py`; the bridge forwards it over BLE to an ESP32-S3 that renders it on LEDs, an optional LCD/OLED, and speaks a short voice prompt on the processing/attention/done states. Optional keyboard RGB sync via QMK/VIA or OpenRGB.
 
 四种状态，全链路 <100ms：
 
-| 状态 | 含义 | 双灯 | WS2812 | LCD（ST7789） | OLED |
-|---|---|---|---|---|---|
-| `idle` | 空闲，等待任务 | 全灭 | 熄灭 | 暗色 `IDLE`，空进度条 | 笑脸图标 + `IDLE` |
-| `processing` | Agent 正在执行 | 两灯交替闪（300ms） | 青色呼吸（1.2s） | 青色 `WORKING`，扫描条滑动 | 旋转 spinner + `WORKING` |
-| `attention` | 需要你确认/介入 | 两灯同步快闪（150ms） | 红色快闪（150ms） | 红色 `NEED YOU`，整条闪烁 | 扳手图标 + `NEED YOU` |
-| `done` | 任务完成 | LED0 慢闪（1s），LED1 灭 | 绿色慢闪（1s） | 绿色 `DONE`，满格条 | 对勾图标 + `DONE` |
+| 状态 | 含义 | 语音 | 双灯 | WS2812 | LCD（ST7789） | OLED |
+|---|---|---|---|---|---|---|
+| `idle` | 空闲，等待任务 | 无 | 全灭 | 熄灭 | 暗色 `IDLE`，空进度条 | 笑脸图标 + `IDLE` |
+| `processing` | Agent 正在执行 | `正在执行中` | 两灯交替闪（300ms） | 青色呼吸（1.2s） | 青色 `WORKING`，扫描条滑动 | 旋转 spinner + `WORKING` |
+| `attention` | 需要你确认/介入 | `请注意，需要人工确认` | 两灯同步快闪（150ms） | 红色快闪（150ms） | 红色 `NEED YOU`，整条闪烁 | 扳手图标 + `NEED YOU` |
+| `done` | 任务完成 | `任务已完成` | LED0 慢闪（1s），LED1 灭 | 绿色慢闪（1s） | 绿色 `DONE`，满格条 | 对勾图标 + `DONE` |
 
 `done` 默认保持 **2 分钟**：`Stop` 之后紧跟的 `SessionEnd`（idle）不会立刻清掉完成状态，期间**同一会话**收到 `processing`/`attention` 立即切走；多个 Agent 同时工作时按会话独立保持（见[多 Agent 并发](#多-agent-并发)）。时长由 `STATUS_LED_DONE_HOLD` 调整（0=不提醒），到期自动回 `idle`。
 
-`attention` 与 `done` 发生的瞬间，板载 ES8311 + 扬声器会播报一句中文提示（`请注意，需要人工确认` / `任务已完成`）。播报只在**状态跃迁**时触发，同一状态重复下发不会重播；menuconfig 可关闭（`STATUS_LED_AUDIO_ENABLE`）或调整音量（`STATUS_LED_AUDIO_VOLUME`，默认 70；70 清晰，接近 100 时小喇叭会削波失真）。PCM 素材已做响度归一化（活跃段约 -18 dBFS）与 -1 dBFS 峰值限幅。
+语音由板载 ES8311 + 扬声器播出（`processing` / `attention` / `done` 各一句），只在**状态跃迁**的瞬间触发：同一状态重复下发不会重播（bridge 重连后补写的同值状态也不播），播报期间又来的新提示只保留最新一条，不会排队积压。menuconfig 可关闭（`STATUS_LED_AUDIO_ENABLE`）或调整音量（`STATUS_LED_AUDIO_VOLUME`，默认 70；70 清晰，接近 100 时小喇叭会削波失真）。PCM 素材已做响度归一化（活跃段约 -17 dBFS）与 -1 dBFS 峰值限幅。
 
 ## 界面预览
 
@@ -65,7 +65,7 @@ LCD（ST7789 320×240）四个状态的界面。右上角为 BLE 连接角标：
 - **断线自愈**：bridge 自动重连，重连后补写最新状态
 - **完成提示不打扰**：`done` 保持 2 分钟再自动回 idle，期间新任务立即接管
 - **多 Agent 互不干扰**：按 `source + session_id` 会话记账，attention > processing > done 聚合，多窗口并发时状态不互相覆盖
-- **语音播报（可选）**：进入 `attention`/`done` 时用板载 ES8311 播报一句中文提示，PCM 直接内嵌固件，不依赖文件系统
+- **语音播报（可选）**：进入 `processing`/`attention`/`done` 时用板载 ES8311 播报一句中文提示，PCM 直接内嵌固件，不依赖文件系统
 - **依赖极简**：除 IDF 自带组件外只追加 `espressif/esp_codec_dev`（组件管理器自动拉取，固件只链接其 ES8311 驱动）
 - **CI 保障**：GitHub Actions 自动编译 esp32s3 固件，PR 可直接看编译结果
 
@@ -78,13 +78,13 @@ Qoder / Claude Code / Cursor / Codex
   notify_led.py  ──POST /state──▶  bridge.py  ──BLE GATT 写入──▶  ESP32-S3
                                                                    ├─ LED（双灯 / WS2812）
                                                                    ├─ 屏幕（ST7789 / OLED）
-                                                                   └─ 扬声器（ES8311，attention/done 语音）
+                                                                   └─ 扬声器（ES8311，processing/attention/done 语音）
 ```
 
 - **事件归一化**：`notify_led.py` 把各家不同的事件名映射为 4 个状态码（`EVENT_TO_STATE` 表），新增 IDE 只需加几行映射，固件与 bridge 不用改。
 - **桥接常驻**：`bridge.py` 维护一条 BLE 长连接，缓存最新状态并在断线重连后补写；hook 脚本“即起即走”，不会阻塞 IDE。
 - **状态保持**：`done` 默认保持 120 秒（`STATUS_LED_DONE_HOLD`），期间 `SessionEnd` 之类的 idle 不会把完成提示清掉。
-- **多 Agent 聚合**：每个会话（`source` + `session_id`）单独记账，按 `attention > processing > done > idle` 聚合后只下发一个状态；同一会话继续工作只作废自己的完成提醒，不会覆盖其他 Agent 的状态；超过 `STATUS_LED_SESSION_TTL` 无事件的会话自动清理，防 IDE 崩溃后卡在 processing。
+- **多 Agent 聚合**：每个会话（`source` + `session_id`）单独记账，按 `attention > processing > done > idle` 聚合后只下发一个状态；同一会话继续工作只作废自己的完成提醒，不会覆盖其他 Agent 的状态；超过 `STATUS_LED_SESSION_TTL` 无事件的会话自动清理；不带 `session_id` 的事件只停留 `STATUS_LED_UNSCOPED_TTL`（默认 90 秒），`processing` 无事件超 `STATUS_LED_PROCESSING_TTL`（默认 900 秒，0=关闭）也自动回落，避免空闲时卡在 WORKING。
 - **单字节协议**：状态特征值只有 1 字节，从写入到渲染 <100ms，可用通用 BLE 调试工具直接验证。
 - **为什么需要 PC 桥接**：IDE hooks 只能在 PC 上执行，固件保持极简（不跑 HTTP/蓝牙客户端，只做显示），双方通过 BLE 一根特征值解耦，任何一端重启都不影响另一端。
 
@@ -98,7 +98,7 @@ Qoder / Claude Code / Cursor / Codex
 | 聚合优先级 | `attention` > `processing` > `done` > `idle`：只要有一个会话需要确认就亮红，其次是有会话在干活 |
 | done 按会话保持 | 某会话 `Stop` 后为它单独保持 2 分钟；别的会话继续工作只会**遮住**完成提醒，不会把它清掉 |
 | 同会话继续工作 | 收到新的 `processing`/`attention` 只作废该会话自己的完成提醒，不影响其他会话 |
-| 僵尸会话清理 | 超过 `STATUS_LED_SESSION_TTL`（默认 2 小时）无事件的会话自动移除，防 IDE 崩溃后永久卡在 processing |
+| 僵尸会话清理 | 三级兜底：无 `session_id` 的事件只占位 90 秒（`STATUS_LED_UNSCOPED_TTL`）；`processing` 无事件超 15 分钟自动回落（`STATUS_LED_PROCESSING_TTL`，0=关闭）；会话本身超 2 小时无事件移除（`STATUS_LED_SESSION_TTL`） |
 
 一个典型时间线（两个窗口同时工作）：
 
@@ -224,6 +224,8 @@ python -m pip install bleak        # 最小依赖，bridge 只需要它
 python pc_bridge/bridge.py         # 前台运行；保持这个终端
 ```
 
+> 在**系统终端**（PowerShell / cmd / Windows Terminal）里启动 bridge，不要用 IDE 的集成终端：集成终端运行在沙箱里，启动 python 可能报 `0xc0000142`（DLL 初始化失败）。
+
 需要串口诊断时再装 `pyserial`；键盘灯光联动再装 `hidapi` / `openrgb-python`（也可一次装 `requirements.txt`，不影响状态灯）。
 
 bridge 日志出现 `[ble] connected` 和 `[ble] sync state` 即链路打通；固件串口同时会打印 `advertising as "AI_IDE_Status"`。
@@ -348,7 +350,7 @@ journalctl --user -u status-led-bridge -f      # 看日志
 | `STATUS_LED_I2C_SDA_GPIO` / `STATUS_LED_I2C_SCL_GPIO` | 板级 I2C（XL9555 / 背光） | 38 / 48 |
 | `STATUS_LED_OLED_*` | OLED 的 SDA/SCL 引脚与 I2C 地址 | 8/9、0x3C（接板载 I2C 时改成 38/48） |
 | `STATUS_LED_OLED_SH1106` | OLED 控制器为 SH1106 | 否 |
-| `STATUS_LED_AUDIO_ENABLE` | `attention`/`done` 语音播报开关 | 开 |
+| `STATUS_LED_AUDIO_ENABLE` | `processing`/`attention`/`done` 语音播报开关 | 开 |
 | `STATUS_LED_AUDIO_VOLUME` | 播报音量 0–100 | 70 |
 | `STATUS_LED_AUDIO_*_GPIO` | codec 侧 I2C1（SDA 4 / SCL 5）与 I2S（MCLK 45 / BCLK 39 / WS 41 / DOUT 42） | 参考板参数 |
 
@@ -497,6 +499,8 @@ STATUS_LED_KEYBOARD=1 STATUS_LED_KEYBOARD_BACKEND=openrgb python pc_bridge/bridg
 | `STATUS_LED_COM_PORT` | uart_snap.py 默认串口 | `COM3` |
 | `STATUS_LED_DONE_HOLD` | `done` 提醒保持秒数（0=不提醒） | `120` |
 | `STATUS_LED_SESSION_TTL` | 会话无事件多久后自动清理（最小 30） | `7200` |
+| `STATUS_LED_UNSCOPED_TTL` | 无 session 归属的事件保持秒数（最小 30） | `90` |
+| `STATUS_LED_PROCESSING_TTL` | `processing` 无事件超时秒数（0=不限） | `900` |
 | `STATUS_LED_SOURCE` | notify_led.py 默认来源标记（可被 `--source` 覆盖） | 空 |
 | `STATUS_LED_KEYBOARD` | 设为 1 时同步控制键盘灯光 | 关闭 |
 | `STATUS_LED_KEYBOARD_BACKEND` | 键盘后端：`via`（QMK raw HID）/ `openrgb`（SDK） | `via` |
@@ -536,13 +540,13 @@ PowerShell 用 `Invoke-RestMethod "http://127.0.0.1:8765/state?live=1"`（`curl`
 
 | 项目 | 占用 |
 |---|---|
-| APP 镜像 | 751,328 B（0xb76e0）；`single factory app, large` 分区 1.5 MB，剩余 **51%**（0xbf920 B） |
-| Flash Code | 392,902 B |
-| Flash Data（字库、图标与约 123 KB 语音素材） | 245,820 B |
-| DIRAM | 104,743 B（30.7%，余 237,017 B） |
+| APP 镜像 | 791,412 B（0xc1374）；`single factory app, large` 分区 1.5 MB，剩余 **50%**（781,452 B） |
+| Flash Code | 394,190 B |
+| Flash Data（字库、图标与约 161 KB 语音素材） | 284,732 B |
+| DIRAM | 104,759 B（30.7%，余 237,001 B） |
 | IRAM | 16,383 B（16 KB 内几乎用满，主要是中断向量与热路径） |
 
-> 关闭语音播报（`STATUS_LED_AUDIO_ENABLE=n`）的对照构建：镜像 581,024 B（0x8dda0），比默认配置省约 166 KB。
+> 关闭语音播报（`STATUS_LED_AUDIO_ENABLE=n`）的对照构建：镜像 582,364 B（约 569 KB），比默认配置（791,412 B）省约 204 KB（三个 PCM 素材共 164,580 B 不再嵌入，另省少量播放代码）。
 
 PC 侧：
 
@@ -554,7 +558,7 @@ PC 侧：
 | 空闲开销 | 无状态变化时零 BLE 流量；每 1 s 的聚合检查只在内存里做 |
 
 - 屏幕是节流渲染：OLED 旋转动画 150 ms/帧（I2C 全屏刷约 25 ms，不节流会挤占总线拖慢 LED）；LCD 仅在状态或动画帧变化时重绘
-- 语音素材（16 kHz / 16 bit / 单声道）以 rodata 内嵌：attention 2.59 s、done 1.35 s，共约 123 KB flash；播放任务栈 4 KB，空闲时不占 CPU、不出声
+- 语音素材（16 kHz / 16 bit / 单声道）以 rodata 内嵌：attention 2.59 s、processing 1.21 s、done 1.35 s，共约 161 KB flash；播放任务栈 4 KB，空闲时不占 CPU、不出声
 - bridge 对相同状态有 1 秒去重窗口：1 秒内重复上报不重写，超过后重写一次，用来纠正被别人（如手机）手动改掉的特征值
 
 ## 故障排查
@@ -573,10 +577,12 @@ PC 侧：
 | macOS/Linux 搜不到设备 | 检查系统蓝牙权限（macOS 隐私设置、Linux bluez 服务/用户组），并确认连接槽未占满（最多 3 个） |
 | 首次构建卡在拉取组件 | 需要联网访问 components.espressif.com；确认 `dependencies.lock` 存在，重试 `idf.py reconfigure` |
 | 启动报端口被占用 | 旧 bridge 没退干净：`Get-Process python` 找到后结束；或临时改 `STATUS_LED_HTTP_PORT=8766` |
+| 启动报 `python.exe - 应用程序错误 0xc0000142` | 不要在 IDE 集成终端（沙箱）里启动 bridge，改用系统 PowerShell / cmd 或按“开机自启”一节的计划任务启动；沙箱下 `Start-Process` 拉起的 python 可能不监听端口或直接退出 |
 | 多 Agent 工作时状态互相覆盖 | 各 IDE 的 hook 是否带 `--source`；`GET /state` 看 `agents` 是否按会话分开 |
+| 屏幕一直 WORKING 但 IDE 已空闲 | 某类 hook 事件没带 `session_id`（如部分 `UserPromptSubmit`）会以 `default` 会话占位；现由 `STATUS_LED_UNSCOPED_TTL`（90 秒）与 `STATUS_LED_PROCESSING_TTL`（900 秒）兜底，`GET /state` 看 `agents` 里哪个会话在压着状态 |
 | 键盘灯不跟随状态 | `STATUS_LED_KEYBOARD=1` 是否设置；VIA：`keyboard_light.py --list` 有无 raw HID 设备；OpenRGB：`openrgb_light.py --list` 是否连上 6742 端口 |
-| 进入 attention/done 没有声音 | 串口看 `audio` 日志：`ES8311 not found @0x18`（查 ES8311 的 I2C1 4/5 接线与 3.3V 供电）、`XL9555 unavailable`（MUTE 无法拉高）、`codec open failed`（codec 初始化寄存器失败）；确认 `STATUS_LED_AUDIO_VOLUME` 不为 0；语音只在状态**跃迁**到 attention/done 时播放；插着 3.5mm 耳机时硬件会静音板载喇叭 |
-| 声音小或破音 | 调 `STATUS_LED_AUDIO_VOLUME`（默认 70 清晰，接近 100 会削波失真）；换素材时保持 16 kHz / 16 bit / 单声道，并做响度归一化（活跃段约 -18 dBFS、峰值 ≤ -1 dBFS）后重新生成 `AUDIO/*.pcm` |
+| 进入 processing/attention/done 没有声音 | 串口看 `audio` 日志：`ES8311 not found @0x18`（查 ES8311 的 I2C1 4/5 接线与 3.3V 供电）、`XL9555 unavailable`（MUTE 无法拉高）、`codec open failed`（codec 初始化寄存器失败）；确认 `STATUS_LED_AUDIO_VOLUME` 不为 0；语音只在状态**跃迁**到 processing/attention/done 时播放；插着 3.5mm 耳机时硬件会静音板载喇叭 |
+| 声音小或破音 | 调 `STATUS_LED_AUDIO_VOLUME`（默认 70 清晰，接近 100 会削波失真）；换素材时保持 16 kHz / 16 bit / 单声道，并做响度归一化（活跃段约 -17 dBFS、峰值 ≤ -1 dBFS）后重新生成 `AUDIO/*.pcm` |
 
 ## 开发与贡献
 

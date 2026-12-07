@@ -35,7 +35,11 @@ void led_status_set(uint8_t state)
     }
 
 #if CONFIG_STATUS_LED_AUDIO_ENABLE
-    if (state == LED_STATUS_ATTENTION)
+    if (state == LED_STATUS_PROCESSING)
+    {
+        audio_prompt_play(AUDIO_PROMPT_PROCESSING);
+    }
+    else if (state == LED_STATUS_ATTENTION)
     {
         audio_prompt_play(AUDIO_PROMPT_ATTENTION);
     }

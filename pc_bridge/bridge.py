@@ -20,6 +20,8 @@
     STATUS_LED_HTTP_PORT   HTTP 端口，默认 8765
     STATUS_LED_DONE_HOLD   done 提醒保持秒数（默认 120，0=不提醒）
     STATUS_LED_SESSION_TTL 会话无事件多久后自动清理（默认 7200 秒）
+    STATUS_LED_UNSCOPED_TTL 无 session 归属的事件保持秒数（默认 90）
+    STATUS_LED_PROCESSING_TTL processing 无事件超时秒数（默认 900，0=不限）
     STATUS_LED_KEYBOARD    设为 1 同步控制键盘灯光
     STATUS_LED_KEYBOARD_BACKEND 键盘后端: via(QMK raw HID，默认) / openrgb(SDK)
     STATUS_LED_KBD_CHANNEL VIA: 灯效通道 rgb_matrix / rgblight / backlight
@@ -74,6 +76,14 @@ try:
     SESSION_TTL = max(30.0, float(os.environ.get("STATUS_LED_SESSION_TTL", "7200")))
 except ValueError:
     SESSION_TTL = 7200.0  # 会话无事件多久后清理（防 IDE 崩溃残留 processing）
+try:
+    UNSCOPED_TTL = max(30.0, float(os.environ.get("STATUS_LED_UNSCOPED_TTL", "90")))
+except ValueError:
+    UNSCOPED_TTL = 90.0   # 无 session 归属的事件（旧 hook / 部分 UserPromptSubmit）只短时占位
+try:
+    PROCESSING_TTL = max(0.0, float(os.environ.get("STATUS_LED_PROCESSING_TTL", "900")))
+except ValueError:
+    PROCESSING_TTL = 900.0  # processing 无事件超时后回落（IDE 崩溃没发 Stop 的兜底，0=关闭）
 
 latest_state = 0          # 聚合后的最新状态（重连后补写）
 last_written = -1         # 最近一次成功写入固件的状态
@@ -105,12 +115,24 @@ def aggregate_locked(now):
     """聚合各会话状态（调用方需持有 sessions_lock）。
 
     优先级: attention > processing > done(任一会话在提醒窗口内) > idle。
-    顺带清理超过 SESSION_TTL 无事件的僵尸会话与已过期的 done 窗口。
+    顺带清理僵尸会话：
+      - 超过 SESSION_TTL 无事件的会话；
+      - processing 会话超过 PROCESSING_TTL 无事件视为异常结束；
+      - 无 session 归属的 processing 只保留 UNSCOPED_TTL（这类事件通常是一次性提示，
+        追不到后续 Stop；attention 需人工处理、done 由独立提醒窗口控制，不缩短）。
     返回 (聚合状态, done 剩余秒数, 活跃会话数)。
     """
-    for k in [k for k, v in sessions.items() if now - v["seen"] > SESSION_TTL]:
-        sessions.pop(k, None)
-        done_deadlines.pop(k, None)
+    for k, v in list(sessions.items()):
+        ttl = SESSION_TTL
+        if v["state"] == STATE_PROCESSING:
+            if PROCESSING_TTL > 0:
+                ttl = min(ttl, PROCESSING_TTL)
+            if not v.get("session"):
+                # 不带 session 的事件无法追踪后续 Stop，长期压住聚合会让空闲时也显示 WORKING
+                ttl = min(ttl, UNSCOPED_TTL)
+        if now - v["seen"] > ttl:
+            sessions.pop(k, None)
+            done_deadlines.pop(k, None)
     for k in [k for k, t in done_deadlines.items() if t <= now]:
         done_deadlines.pop(k, None)
     states = [v["state"] for v in sessions.values()]
@@ -410,7 +432,8 @@ async def main():
     asyncio.create_task(state_watchdog())
     if DONE_HOLD > 0:
         log("[hold] done state held for %ds" % int(DONE_HOLD))
-    log("[multi] session ttl %ds, per-session aggregation on" % int(SESSION_TTL))
+    log("[multi] session ttl %ds, unscoped ttl %ds, processing ttl %ds, per-session aggregation on"
+        % (int(SESSION_TTL), int(UNSCOPED_TTL), int(PROCESSING_TTL)))
     await ble_loop()
 
 

@@ -12,6 +12,25 @@ _spilcd_dev spilcddev;
 
 static uint16_t s_text_bg = 0xFFFF;     /* 字符背景色（已转好字节序），默认白 */
 
+/* 复用的 DMA 绘制缓冲。LCD 只在状态渲染任务里串行绘制，用一块 40 行宽的
+ * 常驻缓冲替代每次绘制都 heap_caps_malloc/free：进度条 150ms 一帧，一帧
+ * 有几十次分配，7×24 长时间运行容易把 DMA 内存池打碎，也省掉分配失败时
+ * 整帧跳过导致的闪烁。
+ * 前提：所有 spilcd_* 绘制调用来自同一任务（led_status 渲染），不可并发。 */
+#define SPILCD_DMA_ROWS 40
+static uint16_t *s_dma_buf = NULL;
+static size_t s_dma_pixels = 0;
+
+/* 取共享缓冲：容量不足返回 NULL（调用方跳过本次绘制，不崩溃） */
+static uint16_t *lcd_dma_get(size_t pixels)
+{
+    if (s_dma_buf == NULL || s_dma_pixels < pixels)
+    {
+        return NULL;
+    }
+    return s_dma_buf;
+}
+
 /* 设置字符背景色：需与屏背景一致，否则每个字符会带一个色块 */
 void spilcd_set_text_bg(uint16_t color)
 {
@@ -137,6 +156,15 @@ esp_err_t spilcd_init(void)
 
     spilcd_display_dir(1);      /* 横屏显示 */
 
+    /* 一次性申请绘制缓冲（宽度 × 40 行），之后所有绘制复用，不再动态分配 */
+    s_dma_pixels = (size_t)spilcddev.width * SPILCD_DMA_ROWS;
+    s_dma_buf = heap_caps_malloc(s_dma_pixels * sizeof(uint16_t), MALLOC_CAP_DMA);
+    if (s_dma_buf == NULL)
+    {
+        ESP_LOGE("spilcd", "draw buffer alloc failed (%u bytes), screen output disabled",
+                 (unsigned)(s_dma_pixels * sizeof(uint16_t)));
+    }
+
     /* 背光：XL9555 / 直连 GPIO / 不控制（常亮） */
 #if defined(CONFIG_STATUS_LED_LCD_BL_EXPANDER)
     if (xl9555_init() == ESP_OK)
@@ -202,16 +230,15 @@ void spilcd_clear(uint16_t color)
         return;     /* 屏未初始化成功：静默跳过，不影响 LED/BLE */
     }
 
-    /* 以40行作为缓冲,提高速率,若出现内存不足,可以减少缓冲行数 */
-    uint16_t *buffer = heap_caps_malloc(spilcddev.width * sizeof(uint16_t) * 40, MALLOC_CAP_DMA);
+    /* 以40行作为缓冲,提高速率 */
+    uint16_t *buffer = lcd_dma_get((size_t)spilcddev.width * SPILCD_DMA_ROWS);
     uint16_t color_tmp = ((color & 0x00FF) << 8) | ((color & 0xFF00) >> 8);   /* 需要转换一下颜色值 */
     if (NULL == buffer)
     {
-        ESP_LOGE("TAG", "Memory for bitmap is not enough");
         return;
     }
 
-    for (uint32_t i = 0; i < spilcddev.width * 40; i++)
+    for (uint32_t i = 0; i < spilcddev.width * SPILCD_DMA_ROWS; i++)
     {
         buffer[i] = color_tmp;
     }
@@ -219,15 +246,13 @@ void spilcd_clear(uint16_t color)
     /* 每块传输前清零、传输完成后才进入下一块：
      * 多块共用同一个 buffer，必须等 DMA 读完才能复用/释放。
      * 原来只在循环前清一次、只等第一块回调，后几块还在读已释放的内存。 */
-    for (uint16_t y = 0; y < spilcddev.height; y += 40)
+    for (uint16_t y = 0; y < spilcddev.height; y += SPILCD_DMA_ROWS)
     {
-        uint16_t y2 = (uint16_t)((y + 40 > spilcddev.height) ? spilcddev.height : y + 40);
+        uint16_t y2 = (uint16_t)((y + SPILCD_DMA_ROWS > spilcddev.height) ? spilcddev.height : y + SPILCD_DMA_ROWS);
         refresh_done_flag = 0;
         esp_lcd_panel_draw_bitmap(panel_handle, 0, y, spilcddev.width, y2, buffer);
         lcd_wait_flush();
     }
-
-    heap_caps_free(buffer);
 }
 
 /**
@@ -257,12 +282,11 @@ void spilcd_fill(uint16_t sx, uint16_t sy, uint16_t ex, uint16_t ey, uint16_t co
     /* 多行一块下发：原来是每行一次 DMA 事务（进度条 14 行 = 14 次），
      * 改成最多 16 行一块后通常一次就能画完；16 行 × 640B 上限约 10KB */
     uint16_t rows = (height > 16) ? 16 : height;
-    uint16_t *buffer = heap_caps_malloc((size_t)width * rows * sizeof(uint16_t), MALLOC_CAP_DMA);
+    uint16_t *buffer = lcd_dma_get((size_t)width * rows);
     uint16_t color_tmp = ((color & 0x00FF) << 8) | ((color & 0xFF00) >> 8);   /* 需要转换一下颜色值 */
 
     if (NULL == buffer)
     {
-        ESP_LOGE("TAG", "Memory for bitmap is not enough");
         return;
     }
 
@@ -278,8 +302,6 @@ void spilcd_fill(uint16_t sx, uint16_t sy, uint16_t ex, uint16_t ey, uint16_t co
         esp_lcd_panel_draw_bitmap(panel_handle, sx, sy + y, ex, sy + y2, buffer);
         lcd_wait_flush();
     }
-
-    heap_caps_free(buffer);
 }
 
 /**
@@ -396,12 +418,13 @@ void spilcd_draw_hline(uint16_t x, uint16_t y, uint16_t len, uint16_t color)
     /* 填充颜色区域 */
     uint32_t width = ex - x + 1;
     uint32_t h = ey - y + 1;
-    /* 必须 DMA 能力内存（esp_lcd 直接把指针交给 SPI DMA），且传输完成前不能释放 */
-    uint16_t *color_buffer = heap_caps_malloc(width * h * sizeof(uint16_t), MALLOC_CAP_DMA);
+    /* 必须 DMA 能力内存（esp_lcd 直接把指针交给 SPI DMA）；用共享缓冲，
+     * 传输完成前不可被其他绘制覆盖——本函数内已 wait 完再返回 */
+    uint16_t *color_buffer = lcd_dma_get((size_t)width * h);
 
     if (color_buffer == NULL) 
     {
-        return; /* 检查内存分配是否成功 */
+        return; /* 缓冲不足：跳过 */
     }
 
     uint16_t color_tmp = (uint16_t)(((color & 0x00FF) << 8) | ((color & 0xFF00) >> 8));
@@ -413,7 +436,6 @@ void spilcd_draw_hline(uint16_t x, uint16_t y, uint16_t len, uint16_t color)
     refresh_done_flag = 0;
     esp_lcd_panel_draw_bitmap(panel_handle, x, y, ex + 1, ey + 1, color_buffer);
     lcd_wait_flush();
-    heap_caps_free(color_buffer);
 }
 
 /**
@@ -550,9 +572,9 @@ void spilcd_show_char(uint16_t x, uint16_t y, uint8_t chr, uint8_t size, uint8_t
     /* 字体大小(字节) =       字体宽度占用字体大小              * 字体高度 */
     ch_size = ((size / 2) / 8 +  (((size / 2) % 8) ? 1 : 0)) * size;         /* 得到字体一个字符对应点阵集所占的字节数 */
 
-    /* 按实际点数分配：每个字节最多展开 8 个像素。
-     * 原实现按 size*size/2 分配，12/24 号字会越界写堆（StoreProhibited 崩溃） */
-    pcolor = heap_caps_malloc(ch_size * 8 * sizeof(uint16_t), MALLOC_CAP_DMA); /* 申请大小 */
+    /* 按实际点数取用：每个字节最多展开 8 个像素（最大 32 号字约 1KB，
+     * 共享缓冲足够）。原实现按 size*size/2 分配，12/24 号字会越界写堆 */
+    pcolor = lcd_dma_get((size_t)ch_size * 8);
     uint16_t color_tmp = ((color & 0x00FF) << 8) | ((color & 0xFF00) >> 8);  /* 需要转换一下颜色值 */
 
     if (NULL == pcolor)
@@ -636,8 +658,6 @@ void spilcd_show_char(uint16_t x, uint16_t y, uint8_t chr, uint8_t size, uint8_t
     refresh_done_flag = 0;
     esp_lcd_panel_draw_bitmap(panel_handle, x, y, x + ch_width, y + ch_height, (uint16_t *)pcolor);
     lcd_wait_flush();
-
-    heap_caps_free(pcolor);
 }
 
 /**

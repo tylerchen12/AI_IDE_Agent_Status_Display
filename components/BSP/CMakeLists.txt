@@ -25,7 +25,8 @@ if(CONFIG_STATUS_LED_AUDIO_ENABLE)
     list(APPEND include_dirs AUDIO)
     set(embed_files
             "AUDIO/prompt_attention.pcm"
-            "AUDIO/prompt_done.pcm")
+            "AUDIO/prompt_done.pcm"
+            "AUDIO/prompt_processing.pcm")
 endif()
 
 idf_component_register(SRC_DIRS ${src_dirs} INCLUDE_DIRS ${include_dirs} REQUIRES ${requires}

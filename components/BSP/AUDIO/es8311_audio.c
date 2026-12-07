@@ -22,6 +22,8 @@ extern const uint8_t _binary_prompt_attention_pcm_start[];
 extern const uint8_t _binary_prompt_attention_pcm_end[];
 extern const uint8_t _binary_prompt_done_pcm_start[];
 extern const uint8_t _binary_prompt_done_pcm_end[];
+extern const uint8_t _binary_prompt_processing_pcm_start[];
+extern const uint8_t _binary_prompt_processing_pcm_end[];
 
 /* XL9555 句柄定义在 xl9555.c，头文件未导出，这里补声明用于判断是否已初始化 */
 extern i2c_master_dev_handle_t xl9555_handle;
@@ -54,6 +56,11 @@ static const uint8_t *prompt_data(audio_prompt_t prompt, size_t *len)
             *len = (size_t)(_binary_prompt_done_pcm_end -
                             _binary_prompt_done_pcm_start);
             return _binary_prompt_done_pcm_start;
+
+        case AUDIO_PROMPT_PROCESSING:
+            *len = (size_t)(_binary_prompt_processing_pcm_end -
+                            _binary_prompt_processing_pcm_start);
+            return _binary_prompt_processing_pcm_start;
 
         default:
             *len = 0;
@@ -370,10 +377,12 @@ esp_err_t audio_prompt_init(void)
         return ESP_ERR_NO_MEM;
     }
 
-    size_t attn_len = 0, done_len = 0;
+    size_t attn_len = 0, done_len = 0, proc_len = 0;
     prompt_data(AUDIO_PROMPT_ATTENTION, &attn_len);
     prompt_data(AUDIO_PROMPT_DONE, &done_len);
-    ESP_LOGI(TAG, "voice prompt ready (attention %uB, done %uB, vol %d)",
-             (unsigned)attn_len, (unsigned)done_len, CONFIG_STATUS_LED_AUDIO_VOLUME);
+    prompt_data(AUDIO_PROMPT_PROCESSING, &proc_len);
+    ESP_LOGI(TAG, "voice prompt ready (attention %uB, done %uB, processing %uB, vol %d)",
+             (unsigned)attn_len, (unsigned)done_len, (unsigned)proc_len,
+             CONFIG_STATUS_LED_AUDIO_VOLUME);
     return ESP_OK;
 }

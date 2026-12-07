@@ -131,17 +131,10 @@ void xl9555_ioconfig(uint16_t config_value)
  */
 static void IRAM_ATTR xl9555_exit_gpio_isr_handler(void *arg)
 {
-    uint32_t gpio_num = (uint32_t)arg;
-    
-    if (gpio_num == XL9555_INT_IO)
-    {
-        esp_rom_delay_us(20000);
-
-        if (gpio_get_level(XL9555_INT_IO) == 0)
-        {
-            /* 中断处理 */
-        }
-    }
+    /* 原实现在中断里忙等 20ms 等 INT 电平稳定，会长时间屏蔽低优先级中断，
+     * 还可能触发任务看门狗；消抖应交给任务层（如向队列发通知）。
+     * 本项目未使用 XL9555 INT，这里保持空实现。 */
+    (void)arg;
 }
 
 /**
@@ -243,7 +236,7 @@ uint8_t xl9555_key_scan(uint8_t mode)
 
     if (key_up && (KEY1 == 0 || KEY2 == 0 || KEY3 == 0  || KEY4 == 0 )) /* 按键松开标志为1, 且有任意一个按键按下了 */
     {
-        esp_rom_delay_us(100000);                                  /* 去抖动 */
+        vTaskDelay(pdMS_TO_TICKS(10));                              /* 去抖动：任务上下文用让出式延时，不用 100ms 忙等 */
         key_up = 0;
 
         if (KEY1 == 0)

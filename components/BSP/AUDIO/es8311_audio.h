@@ -10,6 +10,7 @@ typedef enum
 {
     AUDIO_PROMPT_ATTENTION = 0,     /* “请注意，需要人工确认” */
     AUDIO_PROMPT_DONE,              /* “任务已完成” */
+    AUDIO_PROMPT_PROCESSING,        /* “正在执行中” */
     AUDIO_PROMPT_NUM
 } audio_prompt_t;
 

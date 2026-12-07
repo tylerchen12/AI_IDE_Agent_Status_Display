@@ -142,15 +142,21 @@ def read_stdin_json():
     if sys.stdin is None or sys.stdin.isatty():
         return {}
     try:
-        raw = sys.stdin.read()
-        return json.loads(raw) if raw.strip() else {}
+        # 优先按字节读再按 UTF-8 解码：Windows 下 sys.stdin.read() 走 GBK 等
+        # 本地编码，含中文的 UTF-8 payload 可能抛 UnicodeDecodeError 导致整条事件丢失
+        buf = getattr(sys.stdin, "buffer", None)
+        raw = buf.read() if buf is not None else sys.stdin.read().encode("utf-8", "replace")
+        if not raw.strip():
+            return {}
+        return json.loads(raw.decode("utf-8", "replace"))
     except Exception:
         return {}
 
 
 def extract_session(data):
     """从各家 payload 提取会话 id，用于多 Agent 并发时区分会话。"""
-    for key in ("session_id", "conversation_id", "thread_id"):
+    for key in ("session_id", "sessionId", "conversation_id", "conversationId",
+                "thread_id", "threadId"):
         v = data.get(key)
         if isinstance(v, str) and v:
             return v

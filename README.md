@@ -1,6 +1,6 @@
 # AI_IDE_Agent_Status_Display
 
-把 AI 编码助手的工作状态，实时显示在一块 ESP32-S3 开发板上。
+把 AI 编码助手的工作状态，实时显示在一块 ESP32-S3 开发板上——**无线 BLE 编程状态灯**，支持 Qoder / Claude Code / Cursor / Codex 多 IDE 并发，四状态一眼可见，无需切窗口。
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![ESP-IDF](https://img.shields.io/badge/ESP--IDF-v5.4.3-blue.svg)](https://github.com/espressif/esp-idf)
